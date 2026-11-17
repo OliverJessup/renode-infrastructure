@@ -29,11 +29,17 @@ namespace Antmicro.Renode.UI
             {
                 mappedName = libraryName;
             }
-            // First try loading the library normally, then retry falling back to libraries from homebrew, which
-            // are installed to /opt/homebrew/lib on macOS/ARM64, which is not on the dyld search path.
+            // First try loading the library normally, then check Homebrew's default library directories.
             if(NativeLibrary.TryLoad(mappedName, assembly, dllImportSearchPath, out var handle))
             {
                 return handle;
+            }
+            foreach(var directory in new[] { "/opt/homebrew/lib", "/usr/local/lib" })
+            {
+                if(NativeLibrary.TryLoad(Path.Combine(directory, mappedName), assembly, dllImportSearchPath, out handle))
+                {
+                    return handle;
+                }
             }
             return NativeLibrary.Load(Path.Combine("/opt/homebrew/lib", mappedName), assembly, dllImportSearchPath);
         }
