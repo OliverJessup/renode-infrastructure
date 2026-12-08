@@ -41,6 +41,7 @@ namespace Antmicro.Renode.UI
             };
             process.Exited += ProcessExited;
             process.Start();
+            uptime.Start();
         }
 
         public void Dispose()
@@ -49,7 +50,22 @@ namespace Antmicro.Renode.UI
             {
                 return;
             }
-            process.Kill();
+            // We are shutting down: the UI being killed here is expected, not a
+            // launch failure, so stop listening before it exits.
+            disposing = true;
+            process.Exited -= ProcessExited;
+            try
+            {
+                if(!process.HasExited)
+                {
+                    process.Kill();
+                    process.WaitForExit(UIExitTimeoutMs);
+                }
+            }
+            catch(InvalidOperationException)
+            {
+                // Already gone.
+            }
             process.Dispose();
             process = null;
         }
@@ -94,6 +110,10 @@ namespace Antmicro.Renode.UI
 
         private void ProcessExited(object _, EventArgs __)
         {
+            if(disposing)
+            {
+                return;
+            }
             // webkit2gtk (which is what renode-ui uses on Linux) silently crashes on some Nvidia GPUs, so try forcing software rendering if we crashed
             if(RuntimeInfo.IsLinux() && process.ExitCode != 0 && !triedSettingSoftwareGL)
             {
@@ -108,9 +128,13 @@ namespace Antmicro.Renode.UI
                 };
                 process.Exited += ProcessExited;
                 process.Start();
+                uptime.Restart();
                 return;
             }
-            if(process.ExitCode != 0)
+            // A non-zero exit only means a failed launch if the UI died during
+            // startup. Once it has been up, closing the window (or Renode
+            // quitting under it) also exits non-zero, which is a normal close.
+            if(process.ExitCode != 0 && uptime.ElapsedMilliseconds < LaunchFailureWindowMs)
             {
                 // No browser advice for macOS since it should have Safari pre-installed
                 var advice = "";
@@ -136,10 +160,15 @@ namespace Antmicro.Renode.UI
         private Process process;
 
         private bool triedSettingSoftwareGL = false;
+        private volatile bool disposing;
+
+        private readonly Stopwatch uptime = new Stopwatch();
 
         private readonly string uiPath;
         private readonly int uiPort;
 
         private const string UIExecutableName = "renode-ui";
+        private const int LaunchFailureWindowMs = 5000;
+        private const int UIExitTimeoutMs = 2000;
     }
 }
