@@ -49,7 +49,7 @@ namespace Antmicro.Renode.Peripherals.Bus
                 {
                     warning = EnterTag(warning, foundTag);
                     warning = DecorateWithCPUNameAndPC(warning);
-                    this.Log(LogLevel.Warning, warning.TrimEnd('.') + ", returning 0x{2}.", address, accessWidth, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2));
+                    this.Log(foundTag.Silent ? LogLevel.Debug : LogLevel.Warning, warning.TrimEnd('.') + ", returning 0x{2}.", address, accessWidth, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2));
                     return (byte)foundTag.DefaultValue;
                 }
 
@@ -113,7 +113,7 @@ namespace Antmicro.Renode.Peripherals.Bus
                 {
                     warning = EnterTag(warning, foundTag);
                     warning = DecorateWithCPUNameAndPC(warning);
-                    this.Log(LogLevel.Warning, warning, address, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2), accessWidth);
+                    this.Log(foundTag.Silent ? LogLevel.Debug : LogLevel.Warning, warning, address, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2), accessWidth);
                     return;
                 }
 
@@ -183,7 +183,7 @@ namespace Antmicro.Renode.Peripherals.Bus
                 {
                     warning = EnterTag(warning, foundTag);
                     warning = DecorateWithCPUNameAndPC(warning);
-                    this.Log(LogLevel.Warning, warning.TrimEnd('.') + ", returning 0x{2}.", address, accessWidth, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2));
+                    this.Log(foundTag.Silent ? LogLevel.Debug : LogLevel.Warning, warning.TrimEnd('.') + ", returning 0x{2}.", address, accessWidth, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2));
                     return (ushort)foundTag.DefaultValue;
                 }
 
@@ -247,7 +247,7 @@ namespace Antmicro.Renode.Peripherals.Bus
                 {
                     warning = EnterTag(warning, foundTag);
                     warning = DecorateWithCPUNameAndPC(warning);
-                    this.Log(LogLevel.Warning, warning, address, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2), accessWidth);
+                    this.Log(foundTag.Silent ? LogLevel.Debug : LogLevel.Warning, warning, address, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2), accessWidth);
                     return;
                 }
 
@@ -317,7 +317,7 @@ namespace Antmicro.Renode.Peripherals.Bus
                 {
                     warning = EnterTag(warning, foundTag);
                     warning = DecorateWithCPUNameAndPC(warning);
-                    this.Log(LogLevel.Warning, warning.TrimEnd('.') + ", returning 0x{2}.", address, accessWidth, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2));
+                    this.Log(foundTag.Silent ? LogLevel.Debug : LogLevel.Warning, warning.TrimEnd('.') + ", returning 0x{2}.", address, accessWidth, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2));
                     return (uint)foundTag.DefaultValue;
                 }
 
@@ -381,7 +381,7 @@ namespace Antmicro.Renode.Peripherals.Bus
                 {
                     warning = EnterTag(warning, foundTag);
                     warning = DecorateWithCPUNameAndPC(warning);
-                    this.Log(LogLevel.Warning, warning, address, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2), accessWidth);
+                    this.Log(foundTag.Silent ? LogLevel.Debug : LogLevel.Warning, warning, address, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2), accessWidth);
                     return;
                 }
 
@@ -451,7 +451,7 @@ namespace Antmicro.Renode.Peripherals.Bus
                 {
                     warning = EnterTag(warning, foundTag);
                     warning = DecorateWithCPUNameAndPC(warning);
-                    this.Log(LogLevel.Warning, warning.TrimEnd('.') + ", returning 0x{2}.", address, accessWidth, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2));
+                    this.Log(foundTag.Silent ? LogLevel.Debug : LogLevel.Warning, warning.TrimEnd('.') + ", returning 0x{2}.", address, accessWidth, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2));
                     return (ulong)foundTag.DefaultValue;
                 }
 
@@ -515,7 +515,7 @@ namespace Antmicro.Renode.Peripherals.Bus
                 {
                     warning = EnterTag(warning, foundTag);
                     warning = DecorateWithCPUNameAndPC(warning);
-                    this.Log(LogLevel.Warning, warning, address, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2), accessWidth);
+                    this.Log(foundTag.Silent ? LogLevel.Debug : LogLevel.Warning, warning, address, foundTag.DefaultValue.ToString("X16").Substring(16 - (int)accessWidth * 2), accessWidth);
                     return;
                 }
 

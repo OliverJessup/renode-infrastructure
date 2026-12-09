@@ -126,7 +126,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                         }
                     })
                 .WithTaggedFlag("HDDIR", 11)
-                .WithTaggedFlag("SSI", 12)
+                .WithFlag(12, name: "SSI")
                 .WithTaggedFlag("CRC33_17", 13)
                 .WithTaggedFlag("RCRCINI", 14)
                 .WithTaggedFlag("TCRCINI", 15)
@@ -166,7 +166,7 @@ namespace Antmicro.Renode.Peripherals.SPI
                 .WithReservedBits(21, 1)
                 .WithTaggedFlag("CRCEN", 22)
                 .WithReservedBits(23, 5)
-                .WithTag("MBR", 28, 3)
+                .WithValueField(28, 3, name: "MBR")
                 .If(IsWba)
                     .Then(r => r.WithTaggedFlag("BPASS", 31))
                     .Else(r => r.WithReservedBits(31, 1));
@@ -195,11 +195,11 @@ namespace Antmicro.Renode.Peripherals.SPI
                 .WithFlag(23, out leastSignificantByteFirst, name: "LSBFRST")
                 .WithTaggedFlag("CPHA", 24)
                 .WithTaggedFlag("CPOL", 25)
-                .WithTaggedFlag("SSM", 26)
+                .WithFlag(26, name: "SSM")
                 .WithReservedBits(27, 1)
                 .WithTaggedFlag("SSIOP", 28)
                 .WithTaggedFlag("SSOE", 29)
-                .WithTaggedFlag("SSOM", 30)
+                .WithFlag(30, name: "SSOM")
                 .WithTaggedFlag("AFCNTR", 31);
 
             Registers.InterruptEnable.Define(registers)
@@ -208,11 +208,13 @@ namespace Antmicro.Renode.Peripherals.SPI
                 .WithTaggedFlag("DXPIE", 2)
                 .WithFlag(3, out endOfTransferInterruptEnable, name: "EOTIE")
                 .WithTaggedFlag("TXTFIE", 4)
-                .WithTaggedFlag("UDRIE", 5)
-                .WithTaggedFlag("OVRIE", 6)
+                // Underrun, overrun, TI frame errors and mode faults never
+                // occur in this model: their interrupts are stored but never raised.
+                .WithFlag(5, name: "UDRIE")
+                .WithFlag(6, name: "OVRIE")
                 .WithTaggedFlag("CRCEIE", 7)
-                .WithTaggedFlag("TIFREIE", 8)
-                .WithTaggedFlag("MODFIE", 9)
+                .WithFlag(8, name: "TIFREIE")
+                .WithFlag(9, name: "MODFIE")
                 .If(IsWba)
                     .Then(r => r.WithReservedBits(10, 1))
                     .Else(r => r.WithTaggedFlag("TSERFIE", 10))
@@ -255,12 +257,13 @@ namespace Antmicro.Renode.Peripherals.SPI
                             ResetTransmissionState();
                         }
                     })
-                .WithTaggedFlag("TXTFC", 4)
-                .WithTaggedFlag("UDRC", 5)
-                .WithTaggedFlag("OVRC", 6)
+                // TXTF, UDR, OVR, TIFRE and MODF are never set in this model.
+                .WithFlag(4, FieldMode.Write, name: "TXTFC")
+                .WithFlag(5, FieldMode.Write, name: "UDRC")
+                .WithFlag(6, FieldMode.Write, name: "OVRC")
                 .WithTaggedFlag("CRCEC", 7)
-                .WithTaggedFlag("TIFREC", 8)
-                .WithTaggedFlag("MODFC", 9)
+                .WithFlag(8, FieldMode.Write, name: "TIFREC")
+                .WithFlag(9, FieldMode.Write, name: "MODFC")
                 .If(IsWba)
                     .Then(r => r.WithReservedBits(10, 1))
                     .Else(r => r.WithTaggedFlag("TSERFC", 10))

@@ -685,6 +685,19 @@ namespace Antmicro.Renode.Peripherals.IRQControllers
                 }
                 SetTrustZoneBankedRegisterValue(isSecure, (val) => cpu.ConfigurationAndControlRegister = val, (val) => cpu.ConfigurationAndControlRegisterNonSecure = val, value);
                 break;
+            case Registers.ICacheInvalidateAllToPoUaIgnored:
+            case Registers.ICacheInvalidateByMVAToPoUaAddress:
+            case Registers.DCacheInvalidateByMVAToPoCAddress:
+            case Registers.DCacheInvalidateBySetWay:
+            case Registers.DCacheCleanByMVAToPoUAddress:
+            case Registers.DCacheCleanByMVAToPoCAddress:
+            case Registers.DCacheCleanBySetWay:
+            case Registers.DCacheCleanAndInvalidateByMVAToPoCAddress:
+            case Registers.DCacheCleanAndInvalidateBySetWay:
+            case Registers.BranchPredictorInvalidateAllIgnored:
+                // Cache and branch predictor maintenance: memory accesses are
+                // always coherent in the emulator, so there is nothing to do.
+                break;
             default:
                 lock(RegisterCollection)
                 {

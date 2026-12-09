@@ -104,20 +104,24 @@ namespace Antmicro.Renode.Peripherals.DMA
                     .WithFlag(offset + 5, out transferCompleteIrqStatus[highStreamIdx], FieldMode.Read, name: $"TCIF{highStreamIdx}");
 
                 lowInterruptClearReg
-                    .WithTaggedFlag($"CFEIF{lowStreamIdx}", offset)
-                    .WithReservedBits(offset + 1, 1)
-                    .WithTaggedFlag($"CDMEIF{lowStreamIdx}", offset + 2)
-                    .WithTaggedFlag($"CTEIF{lowStreamIdx}", offset + 3)
+                    // FIFO, direct mode and transfer errors never occur in
+                    // this model, so clearing their flags has nothing to do.
+                    .WithFlag(offset, FieldMode.Set, name: $"CFEIF{lowStreamIdx}")
+                    .WithIgnoredBits(offset + 1, 1)
+                    .WithFlag(offset + 2, FieldMode.Set, name: $"CDMEIF{lowStreamIdx}")
+                    .WithFlag(offset + 3, FieldMode.Set, name: $"CTEIF{lowStreamIdx}")
                     .WithFlag(offset + 4, FieldMode.Set, name: $"CHTIF{lowStreamIdx}",
                         writeCallback: (_, value) => ClearIrqFlagOnCondition(halfTransferIrqStatus[lowStreamIdx], value))
                     .WithFlag(offset + 5, FieldMode.Set, name: $"CTCIF{lowStreamIdx}",
                         writeCallback: (_, value) => ClearIrqFlagOnCondition(transferCompleteIrqStatus[lowStreamIdx], value));
 
                 highInterruptClearReg
-                    .WithTaggedFlag($"CFEIF{highStreamIdx}", offset)
-                    .WithReservedBits(offset + 1, 1)
-                    .WithTaggedFlag($"CDMEIF{highStreamIdx}", offset + 2)
-                    .WithTaggedFlag($"CTEIF{highStreamIdx}", offset + 3)
+                    // FIFO, direct mode and transfer errors never occur in
+                    // this model, so clearing their flags has nothing to do.
+                    .WithFlag(offset, FieldMode.Set, name: $"CFEIF{highStreamIdx}")
+                    .WithIgnoredBits(offset + 1, 1)
+                    .WithFlag(offset + 2, FieldMode.Set, name: $"CDMEIF{highStreamIdx}")
+                    .WithFlag(offset + 3, FieldMode.Set, name: $"CTEIF{highStreamIdx}")
                     .WithFlag(offset + 4, FieldMode.Set, name: $"CHTIF{highStreamIdx}",
                         writeCallback: (_, value) => ClearIrqFlagOnCondition(halfTransferIrqStatus[highStreamIdx], value))
                     .WithFlag(offset + 5, FieldMode.Set, name: $"CTCIF{highStreamIdx}",
@@ -181,7 +185,9 @@ namespace Antmicro.Renode.Peripherals.DMA
 
                 if(!isEnabled.Value)
                 {
-                    parent.WarningLog("Attempting to perform a transfer on disabled DMA stream {0}. Ignoring request", id);
+                    // As on hardware: a peripheral keeps requesting (an SPI
+                    // with room in its FIFO, say) after its stream finished.
+                    parent.DebugLog("Request on disabled DMA stream {0} ignored", id);
                     return;
                 }
 
@@ -205,8 +211,10 @@ namespace Antmicro.Renode.Peripherals.DMA
 
                 (Registers.StreamConfiguration + streamOffset).Define(parent)
                     .WithFlag(0, out isEnabled, name: "EN", writeCallback: (_, value) => HandleEnable(value))
-                    .WithTaggedFlag("DMEIE", 1)
-                    .WithTaggedFlag("TEIE", 2)
+                    // Direct mode and transfer errors never occur in this
+                    // model: their interrupts are stored but never raised.
+                    .WithFlag(1, name: "DMEIE")
+                    .WithFlag(2, name: "TEIE")
                     .WithFlag(3, out halfTransferIrqEnable, name: "HTIE")
                     .WithFlag(4, out transferCompleteIrqEnable, name: "TCIE")
                     .WithTaggedFlag("PFCTRL", 5)
@@ -243,7 +251,7 @@ namespace Antmicro.Renode.Peripherals.DMA
                     .WithFlag(2, out directMode, name: "DMDIS")
                     .WithTag("FS", 3, 3)
                     .WithReservedBits(6, 1)
-                    .WithTaggedFlag("FEIE", 7)
+                    .WithFlag(7, name: "FEIE")
                     .WithReservedBits(8, 24);
             }
 
@@ -296,6 +304,12 @@ namespace Antmicro.Renode.Peripherals.DMA
                             // Circular mode: NDTR reloads and the stream carries on.
                             nrOfData.Value = initialNrOfData;
                             halfTransferSignalled = false;
+                        }
+                        else
+                        {
+                            // Normal mode: the hardware disables the stream
+                            // when the transfer completes.
+                            isEnabled.Value = false;
                         }
                         parent.UpdateInterrupts();
                     }
