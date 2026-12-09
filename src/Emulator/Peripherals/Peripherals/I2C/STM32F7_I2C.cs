@@ -23,6 +23,7 @@ namespace Antmicro.Renode.Peripherals.I2C
             EventInterrupt = new GPIO();
             ErrorInterrupt = new GPIO();
             DmaReceive = new GPIO();
+            DmaTransmit = new GPIO();
             registers = CreateRegisters();
             Reset();
         }
@@ -46,7 +47,9 @@ namespace Antmicro.Renode.Peripherals.I2C
             transferOutgoing = false;
             EventInterrupt.Unset();
             ErrorInterrupt.Unset();
+            DmaTransmit.Unset();
             masterMode = false;
+            chunkComplete = false;
         }
 
         public void Write(byte[] data)
@@ -110,6 +113,11 @@ namespace Antmicro.Renode.Peripherals.I2C
 
         public GPIO DmaReceive { get; }
 
+        // TX DMA request: asserted while TXDMAEN is set and the current
+        // NBYTES chunk of a master write still needs data, as TXIS would be.
+        // The DMA stream must be request paced (STM32DMA RequestPacedStreams).
+        public GPIO DmaTransmit { get; }
+
         public bool RxNotEmpty => rxData.Count > 0;
 
         public bool OwnAddress1Enabled => ownAddress1Enabled.Value;
@@ -130,7 +138,7 @@ namespace Antmicro.Renode.Peripherals.I2C
                         .WithTag("DNF", 8, 4)
                         .WithTag("ANFOFF", 12, 1)
                         .WithReservedBits(13, 1)
-                        .WithTag("TXDMAEN", 14, 1)
+                        .WithFlag(14, out txDmaTransmit, name: "TXDMAEN")
                         .WithFlag(15, out rxDmaReceive, name: "RXDMAEN")
                         .WithTag("SBC", 16, 1)
                         .WithFlag(17, out noStretch, name: "NOSTRETCH")
@@ -141,7 +149,7 @@ namespace Antmicro.Renode.Peripherals.I2C
                         .WithTag("ALERTEN", 22, 1)
                         .WithTag("PECEN", 23, 1)
                         .WithReservedBits(24, 8)
-                        .WithChangeCallback((_,__) => Update())
+                        .WithChangeCallback((_,__) => { Update(); UpdateTransmitDmaRequest(); })
                 }, {
                     (long)Registers.Control2,
                     new DoubleWordRegister(this)
@@ -330,6 +338,19 @@ namespace Antmicro.Renode.Peripherals.I2C
                     rxData.Enqueue(item);
                 }
             }
+            else
+            {
+                // TXDR is empty and the new chunk needs data: bytes already
+                // written (or prefetched) count towards it.
+                chunkComplete = false;
+                transmitInterruptStatus = true;
+                transferCompleteReload.Value = false;
+                WriteToSlave();
+                Update();
+                UpdateTransmitDmaRequest();
+                return;
+            }
+            chunkComplete = false;
             transferCompleteReload.Value = false;
             Update();
         }
@@ -338,6 +359,7 @@ namespace Antmicro.Renode.Peripherals.I2C
         {
             masterMode = true;
             transferComplete.Value = false;
+            chunkComplete = false;
 
             currentSlave = null;
 
@@ -361,10 +383,13 @@ namespace Antmicro.Renode.Peripherals.I2C
             }
             else
             {
+                // A byte written to TXDR before START (the HAL prefetches the
+                // register address) is already queued and counts here.
                 transmitInterruptStatus = true;
                 WriteToSlave();
             }
             Update();
+            UpdateTransmitDmaRequest();
         }
 
         private void StopTransfer()
@@ -449,11 +474,41 @@ namespace Antmicro.Renode.Peripherals.I2C
             {
                 transferCompleteReload.Value = true;
             }
-            else
-            {
-                transmitInterruptStatus = false; //this is a guess based on a driver
-            }
+            // NBYTES done: TXIS is only set while the chunk still needs data
+            // (with RELOAD it comes back once NBYTES is reloaded).
+            transmitInterruptStatus = false;
+            chunkComplete = true;
             Update();
+        }
+
+        // The DMA moves one byte per request edge. Hardware keeps the request
+        // asserted while TXIS would be set, so pulse it until the chunk is
+        // complete or the DMA stops supplying data.
+        private void UpdateTransmitDmaRequest()
+        {
+            if(updatingTransmitDmaRequest)
+            {
+                return;
+            }
+            updatingTransmitDmaRequest = true;
+            try
+            {
+                while(txDmaTransmit.Value && masterMode && !isReadTransfer.Value
+                      && currentSlave != null && !chunkComplete)
+                {
+                    var before = txData.Count;
+                    DmaTransmit.Set(true);
+                    DmaTransmit.Set(false);
+                    if(!chunkComplete && txData.Count == before)
+                    {
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                updatingTransmitDmaRequest = false;
+            }
         }
 
         private void Update()
@@ -476,6 +531,9 @@ namespace Antmicro.Renode.Peripherals.I2C
         private bool transferOutgoing;
         private bool transmitInterruptStatus;
         private bool masterMode;
+        private bool chunkComplete;
+        private bool updatingTransmitDmaRequest;
+        private IFlagRegisterField txDmaTransmit;
 
         private IValueRegisterField bytesToTransfer;
         private IValueRegisterField slaveAddress;

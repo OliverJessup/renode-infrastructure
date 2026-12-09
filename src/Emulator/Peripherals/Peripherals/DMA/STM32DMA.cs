@@ -58,6 +58,12 @@ namespace Antmicro.Renode.Peripherals.DMA
 
         public IReadOnlyDictionary<int, IGPIO> Connections { get; }
 
+        // Bit n set: memory-to-peripheral transfers on stream n wait for the
+        // peripheral's DMA request and move one data unit per request, as on
+        // hardware. Clear (the default): the whole block is copied as soon as
+        // the stream is enabled, for peripherals that have no TX request line.
+        public uint RequestPacedStreams { get; set; }
+
         private void DefineRegisters()
         {
             var streamRegOffset = new int[] {0, 6, 16, 22};
@@ -179,9 +185,9 @@ namespace Antmicro.Renode.Peripherals.DMA
                     return;
                 }
 
-                // Only transfers from peripheral are using interrupt driven approach.
-                // In other cases we can just transfer all data immediately.
-                if(direction.Value == Direction.PeripheralToMemory)
+                // Transfers from a peripheral, and paced transfers to one, are
+                // request driven. Other transfers were done when enabled.
+                if(direction.Value == Direction.PeripheralToMemory || IsRequestPaced)
                 {
                     PerformTransfer();
                 }
@@ -251,13 +257,16 @@ namespace Antmicro.Renode.Peripherals.DMA
                     halfTransferSignalled = false;
                     dataOffset = 0;
                 }
-                // Only transfers from peripheral are using interrupt driven approach.
-                // In other cases we can just transfer all data immediately.
-                if(value && direction.Value != Direction.PeripheralToMemory)
+                // Transfers from a peripheral, and paced transfers to one, wait
+                // for requests. In other cases we can just transfer all data immediately.
+                if(value && direction.Value != Direction.PeripheralToMemory && !IsRequestPaced)
                 {
                     PerformTransfer();
                 }
             }
+
+            private bool IsRequestPaced =>
+                direction.Value == Direction.MemoryToPeripheral && ((parent.RequestPacedStreams >> id) & 1) != 0;
 
             private void PerformTransfer()
             {
@@ -377,7 +386,7 @@ namespace Antmicro.Renode.Peripherals.DMA
                 case Direction.MemoryToMemory:
                     return (int)nrOfData.Value * MemoryDataSizeInBytes;
                 case Direction.MemoryToPeripheral:
-                    return (int)nrOfData.Value * PeripheralDataSizeInBytes;
+                    return IsRequestPaced ? MemoryDataSizeInBytes : (int)nrOfData.Value * PeripheralDataSizeInBytes;
                 case Direction.PeripheralToMemory:
                     return directMode.Value ? FIFOThresholdInBytes : PeripheralDataSizeInBytes;
                 default:

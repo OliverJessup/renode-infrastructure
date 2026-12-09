@@ -34,6 +34,7 @@ namespace Antmicro.Renode.Peripherals.UART
             RegistersCollection.Reset();
             IRQ.Unset();
             receiverTimeoutCancellationTokenSrc?.Cancel();
+            idleCancellationTokenSrc?.Cancel();
             ReceiveDmaRequest.Unset();
         }
 
@@ -106,7 +107,7 @@ namespace Antmicro.Renode.Peripherals.UART
                 bufferState = value;
                 UpdateInterrupt();
                 BufferStateChanged?.Invoke(value);
-                ReceiveDmaRequest.Set(receiveDmaEnabled.Value && value != BufferState.Empty);
+                UpdateReceiveDmaRequest();
             }
         }
 
@@ -114,7 +115,11 @@ namespace Antmicro.Renode.Peripherals.UART
 
         protected override void CharWritten()
         {
+            ScheduleIdleDetection();
             BufferState = BufferState.Ready;
+            // Already Ready (more than one character waiting): the buffer state
+            // did not change, so offer the new character to the DMA here.
+            UpdateReceiveDmaRequest();
             if(receiverTimeoutOccurred != null && receiverTimeoutInterruptEnable.Value)
             {
                 // We just got a character - cancel the previous action
@@ -151,7 +156,7 @@ namespace Antmicro.Renode.Peripherals.UART
                         transferComplete.Value = true;
                     }
                 }, name: "TE")
-                .WithTaggedFlag("IDLEIE", 4)
+                .WithFlag(4, out idleInterruptEnabled, name: "IDLEIE")
                 .WithFlag(5, out readRegisterNotEmptyInterruptEnabled, name: "RXNEIE")
                 .WithFlag(6, out transferCompleteInterruptEnabled, name: "TCIE")
                 .WithFlag(7, out transmitRegisterEmptyInterruptEnabled, name: "TXEIE")
@@ -183,7 +188,9 @@ namespace Antmicro.Renode.Peripherals.UART
             var cr3 = Registers.ControlRegister3.Define(RegistersCollection)
                 .WithTaggedFlag("EIE", 0)
                 .WithTaggedFlag("HDSEL", 3)
-                .WithFlag(6, out receiveDmaEnabled, name: "DMAR")
+                .WithFlag(6, out receiveDmaEnabled, name: "DMAR",
+                    // Data may already be waiting when DMA reception starts.
+                    writeCallback: (_, __) => UpdateReceiveDmaRequest())
                 .WithFlag(7, name: "DMAT")
                 .WithTaggedFlag("RTSE", 8)
                 .WithTaggedFlag("CTSE", 9)
@@ -228,7 +235,7 @@ namespace Antmicro.Renode.Peripherals.UART
                 .WithTaggedFlag("FE", 1)
                 .WithTaggedFlag("NF", 2)
                 .WithTaggedFlag("ORE", 3)
-                .WithTaggedFlag("IDLE", 4)
+                .WithFlag(4, out idleDetected, FieldMode.Read, name: "IDLE")
                 .WithFlag(5, FieldMode.Read, valueProviderCallback: _ => (Count != 0), name: "RXNE")
                 .WithFlag(6, out transferComplete, FieldMode.Read, name: "TC")
                 .WithFlag(7, FieldMode.Read, name: "TXE", valueProviderCallback: _ => true)
@@ -250,7 +257,8 @@ namespace Antmicro.Renode.Peripherals.UART
                 .WithTaggedFlag("FECF", 1)
                 .WithTaggedFlag("NCF", 2)
                 .WithTaggedFlag("ORECF", 3)
-                .WithTaggedFlag("IDLECF", 4)
+                .WithFlag(4, FieldMode.Read | FieldMode.WriteOneToClear, name: "IDLECF",
+                    writeCallback: (_, val) => { if(val) idleDetected.Value = false; })
                 .WithReservedBits(5, 1)
                 // the TC flag is cleared by writing 1 to TCCF
                 .WithFlag(6, FieldMode.Read | FieldMode.WriteOneToClear, name: "TCCF",
@@ -401,7 +409,60 @@ namespace Antmicro.Renode.Peripherals.UART
             // This interrupt is expected to fire if there are not additional bits incoming after some specified time after last reception
             var receiverTimeoutInterrupt = (receiverTimeoutOccurred?.Value ?? false) && receiverTimeoutInterruptEnable.Value;
 
-            IRQ.Set(transmitRegisterEmptyInterrupt || transferCompleteInterrupt || readRegisterNotEmptyInterrupt || receiverTimeoutInterrupt);
+            var idleInterrupt = idleDetected.Value && idleInterruptEnabled.Value;
+
+            IRQ.Set(transmitRegisterEmptyInterrupt || transferCompleteInterrupt || readRegisterNotEmptyInterrupt || receiverTimeoutInterrupt || idleInterrupt);
+        }
+
+        // The DMA moves one data unit per request edge. Real hardware keeps the
+        // request asserted while RXNE is set and DMAR is enabled, so pulse it
+        // until the queue is drained or the DMA stops taking characters
+        // (stream disabled: the next DMAR write or character retries).
+        private void UpdateReceiveDmaRequest()
+        {
+            if(updatingReceiveDmaRequest)
+            {
+                return;
+            }
+            updatingReceiveDmaRequest = true;
+            try
+            {
+                while(receiveDmaEnabled.Value && Count != 0)
+                {
+                    var before = Count;
+                    ReceiveDmaRequest.Set(true);
+                    ReceiveDmaRequest.Set(false);
+                    if(Count >= before)
+                    {
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                updatingReceiveDmaRequest = false;
+            }
+        }
+
+        // IDLE is set when the line stays idle for a whole frame after a
+        // character. Characters are delivered when their stop bit ends, so
+        // the next one back-to-back arrives one frame later: wait two frames.
+        private void ScheduleIdleDetection()
+        {
+            idleCancellationTokenSrc?.Cancel();
+            idleCancellationTokenSrc = new CancellationTokenSource();
+            var idleCancellationToken = idleCancellationTokenSrc.Token;
+            var idleIn = (2UL * IdleFrameBits * 1000000UL) / Math.Max(1u, BaudRate);
+            Machine.ScheduleAction(TimeInterval.FromMicroseconds(idleIn), _ => ReportIdle(idleCancellationToken), name: $"{nameof(STM32F7_USART)} Idle line");
+        }
+
+        private void ReportIdle(CancellationToken ct)
+        {
+            if(!ct.IsCancellationRequested)
+            {
+                idleDetected.Value = true;
+                UpdateInterrupt();
+            }
         }
 
         private void ReportRxTimeout(CancellationToken ct)
@@ -416,6 +477,13 @@ namespace Antmicro.Renode.Peripherals.UART
         private uint BaudRateMultiplier => lowPowerMode ? 256u : over8.Value ? 2u : 1u;
 
         private CancellationTokenSource receiverTimeoutCancellationTokenSrc;
+        private CancellationTokenSource idleCancellationTokenSrc;
+        private bool updatingReceiveDmaRequest;
+        private IFlagRegisterField idleInterruptEnabled;
+        private IFlagRegisterField idleDetected;
+
+        // Start bit, 8 data bits and one stop bit.
+        private const ulong IdleFrameBits = 10;
 
         private IFlagRegisterField parityControlEnabled;
         private IFlagRegisterField paritySelection;
