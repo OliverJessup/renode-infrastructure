@@ -193,14 +193,14 @@ namespace Antmicro.Renode.Peripherals.SPI
                         }
                     })
                 .WithFlag(23, out leastSignificantByteFirst, name: "LSBFRST")
-                .WithTaggedFlag("CPHA", 24)
-                .WithTaggedFlag("CPOL", 25)
+                .WithFlag(24, name: "CPHA")
+                .WithFlag(25, name: "CPOL")
                 .WithFlag(26, name: "SSM")
                 .WithReservedBits(27, 1)
                 .WithTaggedFlag("SSIOP", 28)
                 .WithTaggedFlag("SSOE", 29)
                 .WithFlag(30, name: "SSOM")
-                .WithTaggedFlag("AFCNTR", 31);
+                .WithFlag(31, name: "AFCNTR");
 
             Registers.InterruptEnable.Define(registers)
                 .WithFlag(0, out receiveFifoThresholdInterruptEnable, name: "RXPIE")
