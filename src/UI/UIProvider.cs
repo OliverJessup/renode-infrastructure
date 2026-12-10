@@ -152,7 +152,16 @@ namespace Antmicro.Renode.UI
                 }
                 ShowXwtError("Failed to launch renode-ui", advice);
             }
-            WindowClosed?.Invoke();
+            // Not on this thread: WindowClosed is Emulator.Exit, and when the UI
+            // closes itself because Renode is quitting, Exit is already running
+            // and holds its lock while it disposes this provider, which waits
+            // for this Exited handler to finish. Calling it here deadlocks that
+            // (Renode never exits after `quit`).
+            var windowClosed = WindowClosed;
+            if(windowClosed != null)
+            {
+                System.Threading.ThreadPool.QueueUserWorkItem(_ => windowClosed());
+            }
         }
 
         private ProcessStartInfo StartInfo => new ProcessStartInfo { FileName = uiPath, ArgumentList = { "--renode-port=" + uiPort.ToString() } };
